@@ -49,6 +49,16 @@ public final class MappingsBuilder {
   }
 
   /**
+   * Adds a package relocation.
+   *
+   * @param pName the package name. It must be encoded as a regex that matches all classes beginning with it.
+   * @param rName the relocated package name
+   */
+  public void addPackageRelocation(String pName, String rName) {
+    mappings.packages.put(pName, rName);
+  }
+
+  /**
    * Add a class mapping. Existing mappings will be overridden.
    *
    * @param cName the binary class name to map
@@ -74,17 +84,30 @@ public final class MappingsBuilder {
   }
 
   /**
-   * Adds a package relocation.
+   * Checks if the mappings contain a mapping for a specific class name.
    *
-   * @param pName the package name. It must be encoded as a regex that matches all classes beginning with it.
-   * @param rName the relocated package name
+   * @param className
+   *     the class name to test for
+   *
+   * @return true if there is a mapping for {@code className}, false otherwise
    */
-  public void addPackageRelocation(String pName, String rName) {
-    mappings.packages.put(pName, rName);
+  public boolean hasClassMapping(String className) {
+    return mappings.classes.containsKey(className);
   }
 
   /**
-   * Add a field mapping. Existing mappings will be overridden.
+   * Checks whether any class mapping has className as remapped name.
+   *
+   * @param className the binary class name to look for
+   * @return whether the target is already mapped to
+   */
+  public boolean hasClassRevMapping(String className) {
+    return mappings.classes.containsValue(className);
+  }
+
+  /**
+   * Add a field mapping. The mapping will only be added if there are no other field mappings with
+   * their descriptors set. Existing mappings will be overridden.
    *
    * @param cName the binary name of the containing class
    * @param fName the field name to map
@@ -97,12 +120,14 @@ public final class MappingsBuilder {
    */
   @Deprecated
   public void addFieldMapping(String cName, String fName, String rName) {
-    if(!mappings.fields.containsKey(cName)) mappings.fields.put(cName, new HashMap<>());
-    mappings.fields.get(cName).put(new MemberData(fName, Mappings.EMPTY_FIELD_DESCRIPTOR), rName);
+    Map<MemberData, String> cMappings = mappings.fields.computeIfAbsent(cName, k -> new HashMap<>());
+    if(cMappings.keySet().stream().noneMatch(md -> md.name.equals(fName)))
+      cMappings.put(new MemberData(fName, Mappings.EMPTY_FIELD_DESCRIPTOR), rName);
   }
 
   /**
-   * Add a field mapping. Existing mappings will be overridden.
+   * Add a field mapping. Existing mappings will be overridden. This includes field mappings without
+   * descriptors.
    *
    * @param cName the binary name of the containing class
    * @param fName the field name to map
@@ -110,8 +135,9 @@ public final class MappingsBuilder {
    * @param rName the remapped name
    */
   public void addFieldMapping(String cName, String fName, String fDesc, String rName) {
-    if(!mappings.fields.containsKey(cName)) mappings.fields.put(cName, new HashMap<>());
-    mappings.fields.get(cName).put(new MemberData(fName, fDesc), rName);
+    Map<MemberData, String> cMappings = mappings.fields.computeIfAbsent(cName, k -> new HashMap<>());
+    cMappings.put(new MemberData(fName, fDesc), rName);
+    cMappings.remove(new MemberData(fName, Mappings.EMPTY_FIELD_DESCRIPTOR));
   }
 
   /**
@@ -128,6 +154,24 @@ public final class MappingsBuilder {
    */
   public String getFieldName(String className, String fieldName, String fieldDescriptor) {
     return mappings.getFieldName(className, fieldName, fieldDescriptor);
+  }
+
+  /**
+   * Checks if the mappings contain a mapping for a specific field.
+   *
+   * @param className
+   *     the name of the class declaring the field
+   * @param fieldName
+   *     the name of the field
+   * @param fieldDescriptor
+   *     the fields descriptor
+   *
+   * @return true if there is a mapping for {@code className}, false otherwise
+   */
+  public boolean hasFieldMapping(String className, String fieldName, String fieldDescriptor) {
+    Map<MemberData, String> data = mappings.fields.getOrDefault(className, new HashMap<>());
+    return data.containsKey(new MemberData(fieldName, fieldDescriptor))
+        || data.containsKey(new MemberData(fieldName, Mappings.EMPTY_FIELD_DESCRIPTOR));
   }
 
   /**
@@ -160,17 +204,20 @@ public final class MappingsBuilder {
   }
 
   /**
-   * Adds all exceptions to the mappings. Exceptions will be appended instead of overridden.
+   * Checks if the mappings contain a mapping for a specific method.
    *
-   * @param exceptions the list of exceptions to add
+   * @param className
+   *     the name of the class declaring the method
+   * @param methodName
+   *     the name of the method
+   * @param methodDescriptor
+   *     the descriptor of the method
+   *
+   * @return true if there is a mapping for the method, false otherwise
    */
-  public void addExceptions(Map<String, List<String>> exceptions) {
-    exceptions.forEach((s, strings) -> {
-      int dot = s.indexOf('.'), lPar = s.indexOf('(');
-      mappings.extraData.computeIfAbsent(s.substring(0, dot), t -> new HashMap<>())
-          .computeIfAbsent(new MemberData(s.substring(dot + 1, lPar), s.substring(lPar)), _k -> new MdExtra())
-          .exceptions.addAll(strings);
-    });
+  public boolean hasMethodMapping(String className, String methodName, String methodDescriptor) {
+    return mappings.methods.getOrDefault(className, new HashMap<>())
+        .containsKey(new MemberData(methodName, methodDescriptor));
   }
 
   /**
@@ -220,56 +267,9 @@ public final class MappingsBuilder {
   }
 
   /**
-   * Checks if the mappings contain a mapping for a specific class name.
-   *
-   * @param className
-   *     the class name to test for
-   *
-   * @return true if there is a mapping for {@code className}, false otherwise
+   * Clears all data which is not naming information (exceptions and parameter names).
    */
-  public boolean hasClassMapping(String className) {
-    return mappings.classes.containsKey(className);
-  }
-
-  /**
-   * Checks if the mappings contain a mapping for a specific method.
-   *
-   * @param className
-   *     the name of the class declaring the method
-   * @param methodName
-   *     the name of the method
-   * @param methodDescriptor
-   *     the descriptor of the method
-   *
-   * @return true if there is a mapping for the method, false otherwise
-   */
-  public boolean hasMethodMapping(String className, String methodName, String methodDescriptor) {
-    return mappings.methods.getOrDefault(className, new HashMap<>())
-        .containsKey(new MemberData(methodName, methodDescriptor));
-  }
-
-  /**
-   * Checks if the mappings contain a mapping for a specific field.
-   *
-   * @param className
-   *     the name of the class declaring the field
-   * @param fieldName
-   *     the name of the field
-   *
-   * @return true if there is a mapping for {@code className}, false otherwise
-   */
-  public boolean hasFieldMapping(String className, String fieldName) {
-    return mappings.fields.getOrDefault(className, new HashMap<>())
-        .containsKey(new MemberData(fieldName, Mappings.EMPTY_FIELD_DESCRIPTOR));
-  }
-
-  /**
-   * Checks whether any class mapping has lookFor as remapped name.
-   *
-   * @param lookFor the binary class name to look for
-   * @return whether the target is already mapped to
-   */
-  public boolean hasClassNameTarget(String lookFor) {
-    return mappings.classes.containsValue(lookFor);
+  public void clearExceptionsAndParameters() {
+    mappings.extraData.clear();
   }
 }
