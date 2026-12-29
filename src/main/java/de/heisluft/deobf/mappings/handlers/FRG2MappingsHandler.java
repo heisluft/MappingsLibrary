@@ -8,11 +8,12 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.Comparator;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.stream.Stream;
 
 /**
  * A mappings handler that is able to read and write FRG2 mappings.
@@ -21,6 +22,11 @@ import java.util.Set;
  * Field Mappings with Descriptors
  * Method Mappings
  * Method Exception Data
+ * <br>
+ * It can serialize class and member names containing <code>' '</code>, <code>'\r'</code> and <code>'\n'</code>, which
+ * some obfucators use to specifically trip up mappings, by escaping these
+ * sequences using '\' as the escape character. "\\" denotes a literal backslash. It also features more warnings for
+ * input likely to get misparsed.
  */
 public final class FRG2MappingsHandler implements MappingsHandler {
 
@@ -34,34 +40,87 @@ public final class FRG2MappingsHandler implements MappingsHandler {
   @Override
   public Mappings parseMappings(Path input) throws IOException {
     MappingsBuilder builder = new MappingsBuilder();
-    List<String> lines = Files.readAllLines(input);
-    for(String line : lines) {
-      String[] split = line.split(" ");
-      int len = split.length;
-      if(len == 2) builder.addClassMapping(split[FRG2_ENTITY_CLASS_NAME_INDEX], split[FRG2_MAPPED_CLASS_NAME_INDEX]);
-      else if(len > FRG2_MEMBER_MAPPED_NAME_INDEX) {
-        String clsName = split[FRG2_ENTITY_CLASS_NAME_INDEX];
-        String obfName = split[FRG2_MEMBER_NAME_INDEX];
-        String obfDesc = split[FRG2_MEMBER_DESC_INDEX];
-        String rName = split[FRG2_MEMBER_MAPPED_NAME_INDEX];
-        if(obfDesc.charAt(0) != '(') {
-          builder.addFieldMapping(clsName, obfName, obfDesc, rName);
-        } else {
-          if(!";".equals(rName)) builder.addMethodMapping(clsName, obfName, obfDesc, rName);
-          if(split.length > FRG2_METHOD_EXCEPTIONS_BEGIN_INDEX) {
-            builder.addExceptions(
-                clsName,
-                obfName,
-                obfDesc,
-                Arrays.asList(split).subList(FRG2_METHOD_EXCEPTIONS_BEGIN_INDEX, split.length)
-            );
-          }
-        }
-      } else {
-        System.out.print("Not operating on line '" + line + "'!");
-      }
+    try(Stream<String> stream = Files.lines(input)) {
+      AtomicInteger counter = new AtomicInteger();
+      stream.forEach(line -> processLine(parseLine(line, counter.incrementAndGet()), counter.get(), builder));
     }
     return builder.build();
+  }
+
+
+  private static List<String> parseLine(String s, int lineNumber) {
+    List<String> words = new ArrayList<>();
+    StringBuilder word = new StringBuilder();
+    for (int i = 0; i < s.length(); i++) {
+      char c = s.charAt(i);
+      if (c == ' ') {
+        if (word.length() == 0) warn("Empty word", lineNumber, i + 1);
+        words.add(word.toString());
+        word.setLength(0);
+      } else if (c != '\\') {
+        word.append(c);
+      } else if (++i == s.length()) {
+        word.append('\\');
+        warn("Unfinished escape sequence", lineNumber, i);
+      } else {
+        char e = s.charAt(i);
+        switch (e) {
+          case '\\':
+          case ' ': word.append(e); break;
+          case 'n': word.append('\n'); break;
+          case 'r': word.append('\r'); break;
+          default:
+            word.append('\\').append(e);
+            warn("Invalid escape sequence", lineNumber, i + 1);
+        }
+      }
+    }
+    if (word.length() == 0 && !s.isEmpty()) warn("Trailing whitespace", lineNumber, s.length());
+    words.add(word.toString());
+    return words;
+  }
+
+  private static void processLine(List<String> line, int lineNumber, MappingsBuilder builder) {
+    int len = line.size();
+    if (len == 2) builder.addClassMapping(line.get(FRG2_ENTITY_CLASS_NAME_INDEX), line.get(FRG2_MAPPED_CLASS_NAME_INDEX));
+    else if (len > FRG2_MEMBER_MAPPED_NAME_INDEX) {
+      String clsName = line.get(FRG2_ENTITY_CLASS_NAME_INDEX);
+      String obfName = line.get(FRG2_MEMBER_NAME_INDEX);
+      String obfDesc = line.get(FRG2_MEMBER_DESC_INDEX);
+      String rName = line.get(FRG2_MEMBER_MAPPED_NAME_INDEX);
+      if (obfDesc.charAt(0) != '(') {
+        builder.addFieldMapping(clsName, obfName, obfDesc, rName);
+      } else {
+        if (!";".equals(rName)) builder.addMethodMapping(clsName, obfName, obfDesc, rName);
+        if (len > FRG2_METHOD_EXCEPTIONS_BEGIN_INDEX) {
+          builder.addExceptions(
+              clsName,
+              obfName,
+              obfDesc,
+              line.subList(FRG2_METHOD_EXCEPTIONS_BEGIN_INDEX, len)
+          );
+        }
+      }
+    } else {
+      System.out.print("Not operating on line '" + lineNumber + "'!");
+    }
+  }
+
+  private static void warn(String message, int line, int column) {
+    System.out.println(message + " at line " + line + ":" + column);
+  }
+
+  private static String escape(String s) {
+    StringBuilder sb = new StringBuilder();
+    for (int i = 0; i < s.length(); i++) {
+      char c = s.charAt(i);
+      if (c == '\\') sb.append("\\\\");
+      else if(c == '\n') sb.append("\\n");
+      else if(c == ' ') sb.append("\\ ");
+      else if(c == '\r') sb.append("\\r");
+      else sb.append(c);
+    }
+    return sb.toString();
   }
 
   @Override
@@ -82,26 +141,26 @@ public final class FRG2MappingsHandler implements MappingsHandler {
   @Override
   public void writeMappings(Mappings mappings, Path to) throws IOException {
     List<String> lines = new ArrayList<>();
-    mappings.forAllClasses((k, v) -> lines.add(k + " " + v));
+    mappings.forAllClasses((k, v) -> lines.add(escape(k) + " " + escape(v)));
     lines.sort(Comparator.naturalOrder());
     List<String> fLines = new ArrayList<>();
     mappings.forAllFields((clsName, obfName, obfDesc, deobfName) ->
-      fLines.add(clsName + " " + obfName + " " + obfDesc + " " + deobfName)
+        fLines.add(escape(clsName) + " " + escape(obfName) + " " + escape(obfDesc) + " " +  escape(deobfName))
     );
     fLines.sort(Comparator.naturalOrder());
     lines.addAll(fLines);
     List<String> mLines = new ArrayList<>();
     Set<String> addedExceptions = new HashSet<>();
     mappings.forAllMethods((clsName, obfName, obfDesc, deobfName) -> {
-      StringBuilder line = new StringBuilder(clsName + " " + obfName + " " + obfDesc + " " + deobfName);
+      StringBuilder line = new StringBuilder(escape(clsName) + " " + escape(obfName) + " " + escape(obfDesc) + " " + escape(deobfName));
       if(mappings.hasExceptionsFor(clsName, obfName, obfDesc)) addedExceptions.add(clsName + obfName + obfDesc);
-      mappings.getExceptions(clsName, obfName, obfDesc).stream().sorted().forEach(s -> line.append(" ").append(s));
+      mappings.getExceptions(clsName, obfName, obfDesc).stream().sorted().forEach(s -> line.append(" ").append(escape(s)));
       mLines.add(line.toString());
     });
     mappings.forAllExceptions((clsName, obfName, obfDesc, data) -> {
       if(addedExceptions.contains(clsName + obfName + obfDesc)) return;
-      StringBuilder line = new StringBuilder(clsName + " " + obfName + " " + obfDesc + " ;");
-      data.stream().sorted().forEach(s -> line.append(" ").append(s));
+      StringBuilder line = new StringBuilder(escape(clsName) + " " + escape(obfName) + " " + escape(obfDesc) + " ;");
+      data.stream().sorted().forEach(s -> line.append(" ").append(escape(s)));
       mLines.add(line.toString());
     });
     mLines.sort(Comparator.naturalOrder());
