@@ -82,7 +82,8 @@ public final class FRG2MappingsHandler implements MappingsHandler {
 
   private static void processLine(List<String> line, int lineNumber, MappingsBuilder builder) {
     int len = line.size();
-    if (len == 2) builder.addClassMapping(line.get(FRG2_ENTITY_CLASS_NAME_INDEX), line.get(FRG2_MAPPED_CLASS_NAME_INDEX));
+    if (len == 2)
+      builder.addClassMapping(line.get(FRG2_ENTITY_CLASS_NAME_INDEX), line.get(FRG2_MAPPED_CLASS_NAME_INDEX));
     else if (len > FRG2_MEMBER_MAPPED_NAME_INDEX) {
       String clsName = line.get(FRG2_ENTITY_CLASS_NAME_INDEX);
       String obfName = line.get(FRG2_MEMBER_NAME_INDEX);
@@ -145,16 +146,19 @@ public final class FRG2MappingsHandler implements MappingsHandler {
     lines.sort(Comparator.naturalOrder());
     List<String> fLines = new ArrayList<>();
     mappings.forAllFields((clsName, obfName, obfDesc, deobfName) ->
-        fLines.add(escape(clsName) + " " + escape(obfName) + " " + escape(obfDesc) + " " +  escape(deobfName))
+        fLines.add(escape(clsName) + " " + escape(obfName) + " " + escape(obfDesc) + " " + escape(deobfName))
     );
     fLines.sort(Comparator.naturalOrder());
     lines.addAll(fLines);
     List<String> mLines = new ArrayList<>();
     Set<String> addedExceptions = new HashSet<>();
     mappings.forAllMethods((clsName, obfName, obfDesc, deobfName) -> {
-      StringBuilder line = new StringBuilder(escape(clsName) + " " + escape(obfName) + " " + escape(obfDesc) + " " + escape(deobfName));
+      StringBuilder line = new StringBuilder(
+          escape(clsName) + " " + escape(obfName) + " " + escape(obfDesc) + " " + escape(deobfName)
+      );
       if(mappings.hasExceptionsFor(clsName, obfName, obfDesc)) addedExceptions.add(clsName + obfName + obfDesc);
-      mappings.getExceptions(clsName, obfName, obfDesc).stream().sorted().forEach(s -> line.append(" ").append(escape(s)));
+      mappings.getExceptions(clsName, obfName, obfDesc).stream().sorted()
+          .forEach(s -> line.append(" ").append(escape(s)));
       mLines.add(line.toString());
     });
     mappings.forAllExceptions((clsName, obfName, obfDesc, data) -> {
