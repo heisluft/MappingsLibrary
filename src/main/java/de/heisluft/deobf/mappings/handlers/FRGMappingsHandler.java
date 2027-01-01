@@ -1,5 +1,6 @@
 package de.heisluft.deobf.mappings.handlers;
 
+import de.heisluft.deobf.mappings.ExtraDataKey;
 import de.heisluft.deobf.mappings.Mappings;
 import de.heisluft.deobf.mappings.MappingsBuilder;
 import de.heisluft.deobf.mappings.MappingsHandler;
@@ -10,6 +11,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
+import java.util.EnumSet;
 import java.util.List;
 
 /**
@@ -52,8 +54,9 @@ public final class FRGMappingsHandler implements MappingsHandler {
           String obfDesc = split[FRG_DESC_INDEX];
           String rName = split[FRG_DESC_MAPPED_NAME_INDEX];
           builder.addMethodMapping(clsName, obfName, obfDesc, rName);
-          if(split.length > FRG_MIN_DESC_MAPPING_LEN) builder.addExceptions(clsName, obfName, obfDesc,
-              Arrays.asList(split).subList(FRG_MIN_DESC_MAPPING_LEN, split.length));
+          if(split.length > FRG_MIN_DESC_MAPPING_LEN) builder.provideExtraData(clsName, obfName, obfDesc,
+              ExtraDataKey.EXCEPTIONS, Arrays.asList(split).subList(FRG_MIN_DESC_MAPPING_LEN, split.length)
+          );
           break;
         case "FD:":
           if(split.length != FRG_FIELD_MAPPING_LEN) throw new IllegalArgumentException(
@@ -83,8 +86,8 @@ public final class FRGMappingsHandler implements MappingsHandler {
   }
 
   @Override
-  public boolean supportsExceptionData() {
-    return true;
+  public EnumSet<ExtraDataKey> extraMethodDataSupported() {
+    return EnumSet.of(ExtraDataKey.EXCEPTIONS);
   }
 
   @Override
@@ -96,7 +99,9 @@ public final class FRGMappingsHandler implements MappingsHandler {
     );
     mappings.forAllMethods((clsName, obfName, obfDesc, deobfName) -> {
       StringBuilder line = new StringBuilder("MD: " + clsName + " " + obfName + " " + obfDesc + " " + deobfName);
-      mappings.getExceptions(clsName, obfName, obfDesc).stream().sorted().forEach(s -> line.append(" ").append(s));
+      mappings.getExtraData(clsName, obfName, obfDesc, ExtraDataKey.EXCEPTIONS).stream()
+          .sorted()
+          .forEach(s -> line.append(" ").append(s));
       lines.add(line.toString());
     });
     lines.sort(Comparator.naturalOrder());

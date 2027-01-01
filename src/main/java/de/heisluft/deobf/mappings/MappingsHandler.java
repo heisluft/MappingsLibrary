@@ -2,6 +2,7 @@ package de.heisluft.deobf.mappings;
 
 import java.io.IOException;
 import java.nio.file.Path;
+import java.util.EnumSet;
 
 /**
  * A MappingsHandler is a class capable of parsing mapping files.
@@ -42,21 +43,12 @@ public interface MappingsHandler {
   String fileExt();
 
   /**
-   * Checks whether this handler can (de-)serialize exception data.
+   * Checks which extra method data the handler can support.
    *
-   * @return whether this handler can (de-)serialize exception data
+   * @return which extra method data the handler can support, never {@code null}
    */
-  default boolean supportsExceptionData() {
-    return false;
-  }
-
-  /**
-   * Checks whether this handler can (de-)serialize parameter mappings.
-   *
-   * @return whether this handler can (de-)serialize parameter mappings
-   */
-  default boolean supportsParameterData() {
-    return false;
+  default EnumSet<ExtraDataKey> extraMethodDataSupported() {
+    return EnumSet.noneOf(ExtraDataKey.class);
   }
 
   /**

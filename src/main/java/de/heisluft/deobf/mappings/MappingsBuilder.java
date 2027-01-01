@@ -1,9 +1,9 @@
 package de.heisluft.deobf.mappings;
 
 import java.util.Collection;
-import java.util.Collections;
+import java.util.EnumMap;
 import java.util.HashMap;
-import java.util.List;
+import java.util.LinkedHashSet;
 import java.util.Map;
 
 /**
@@ -51,21 +51,21 @@ public final class MappingsBuilder {
   /**
    * Adds a package relocation.
    *
-   * @param pName the package name. It must be encoded as a regex that matches all classes beginning with it.
-   * @param rName the relocated package name
+   * @param packageName the package name. It must be encoded as a regex that matches all classes beginning with it.
+   * @param remappedName the relocated package name
    */
-  public void addPackageRelocation(String pName, String rName) {
-    mappings.packages.put(pName, rName);
+  public void addPackageRelocation(String packageName, String remappedName) {
+    mappings.packages.put(packageName, remappedName);
   }
 
   /**
    * Add a class mapping. Existing mappings will be overridden.
    *
-   * @param cName the binary class name to map
-   * @param rName the remapped name
+   * @param className the binary class name to map
+   * @param remappedName the remapped name
    */
-  public void addClassMapping(String cName, String rName) {
-    mappings.classes.put(cName, rName);
+  public void addClassMapping(String className, String remappedName) {
+    mappings.classes.put(className, remappedName);
   }
 
   /**
@@ -109,9 +109,9 @@ public final class MappingsBuilder {
    * Add a field mapping. The mapping will only be added if there are no other field mappings with
    * their descriptors set. Existing mappings will be overridden.
    *
-   * @param cName the binary name of the containing class
-   * @param fName the field name to map
-   * @param rName the remapped name
+   * @param className the binary name of the containing class
+   * @param fieldName the field name to map
+   * @param remappedName the remapped name
    *
    * @deprecated the jvm only needs uniqueness of (name + descriptor) combinations, so mappings
    * added by this mappings may be too broad. Many mapping formats do not support the fine-grained
@@ -119,25 +119,25 @@ public final class MappingsBuilder {
    * {@link #addFieldMapping(String, String, String, String)}.
    */
   @Deprecated
-  public void addFieldMapping(String cName, String fName, String rName) {
-    Map<MemberData, String> cMappings = mappings.fields.computeIfAbsent(cName, k -> new HashMap<>());
-    if(cMappings.keySet().stream().noneMatch(md -> md.name.equals(fName)))
-      cMappings.put(new MemberData(fName, Mappings.EMPTY_FIELD_DESCRIPTOR), rName);
+  public void addFieldMapping(String className, String fieldName, String remappedName) {
+    Map<MemberData, String> cMappings = mappings.fields.computeIfAbsent(className, k -> new HashMap<>());
+    if(cMappings.keySet().stream().noneMatch(md -> md.name.equals(fieldName)))
+      cMappings.put(new MemberData(fieldName, Mappings.EMPTY_FIELD_DESCRIPTOR), remappedName);
   }
 
   /**
    * Add a field mapping. Existing mappings will be overridden. This includes field mappings without
    * descriptors.
    *
-   * @param cName the binary name of the containing class
-   * @param fName the field name to map
-   * @param fDesc the fields descriptor
-   * @param rName the remapped name
+   * @param className the binary name of the containing class
+   * @param fieldName the field name to map
+   * @param fieldDescriptor the fields descriptor
+   * @param remappedName the remapped name
    */
-  public void addFieldMapping(String cName, String fName, String fDesc, String rName) {
-    Map<MemberData, String> cMappings = mappings.fields.computeIfAbsent(cName, k -> new HashMap<>());
-    cMappings.put(new MemberData(fName, fDesc), rName);
-    cMappings.remove(new MemberData(fName, Mappings.EMPTY_FIELD_DESCRIPTOR));
+  public void addFieldMapping(String className, String fieldName, String fieldDescriptor, String remappedName) {
+    Map<MemberData, String> cMappings = mappings.fields.computeIfAbsent(className, k -> new HashMap<>());
+    cMappings.put(new MemberData(fieldName, fieldDescriptor), remappedName);
+    cMappings.remove(new MemberData(fieldName, Mappings.EMPTY_FIELD_DESCRIPTOR));
   }
 
   /**
@@ -177,14 +177,14 @@ public final class MappingsBuilder {
   /**
    * Add a method mapping. Existing mappings will be overridden.
    *
-   * @param cName the binary name of the containing class
-   * @param mName the method name to map
-   * @param mDesc the methods descriptor
-   * @param rName the remapped name
+   * @param className the binary name of the containing class
+   * @param methodName the method name to map
+   * @param methodDescriptor the methods descriptor
+   * @param remappedName the remapped name
    */
-  public void addMethodMapping(String cName, String mName, String mDesc, String rName) {
-    if(!mappings.methods.containsKey(cName)) mappings.methods.put(cName, new HashMap<>());
-    mappings.methods.get(cName).put(new MemberData(mName, mDesc), rName);
+  public void addMethodMapping(String className, String methodName, String methodDescriptor, String remappedName) {
+    if(!mappings.methods.containsKey(className)) mappings.methods.put(className, new HashMap<>());
+    mappings.methods.get(className).put(new MemberData(methodName, methodDescriptor), remappedName);
   }
 
   /**
@@ -221,55 +221,84 @@ public final class MappingsBuilder {
   }
 
   /**
-   * Adds exceptions for the given method to the mappings. Exceptions will be appended instead of overridden.
+   * Provides Extra Data for the given method to the mappings. Whether data will be added or overridden is specified by
+   * {@link ExtraDataKey#addBehaviour}.
    *
    * @param className the binary name of the containing class
    * @param methodName the method name
-   * @param methodDesc the methods descriptor
-   * @param exceptions the list of exceptions to add
+   * @param methodDescriptor the methods descriptor
+   * @param key the data key
+   * @param data the provided data
    */
-  public void addExceptions(String className, String methodName, String methodDesc, Collection<String> exceptions) {
-    mappings.extraData.computeIfAbsent(className, _k -> new HashMap<>())
-        .computeIfAbsent(new MemberData(methodName, methodDesc), _k -> new MdExtra())
-        .exceptions.addAll(exceptions);
+  public void provideExtraData(
+      String className,
+      String methodName,
+      String methodDescriptor,
+      ExtraDataKey key,
+      Collection<String> data) {
+    EnumMap<ExtraDataKey, LinkedHashSet<String>> extraMap = mappings.extraData
+        .computeIfAbsent(className, _k -> new HashMap<>())
+        .computeIfAbsent(new MemberData(methodName, methodDescriptor), _k -> new EnumMap<>(ExtraDataKey.class));
+    switch (key.addBehaviour) {
+      case ADD:
+        extraMap.computeIfAbsent(key, _k -> new LinkedHashSet<>()).addAll(data);
+        break;
+      case OVERRIDE:
+        extraMap.put(key, new LinkedHashSet<>(data));
+        break;
+      default: //should never happen.
+    }
   }
 
   /**
-   * Sets the parameter mappings for a given method. Previous Mappings are overridden.
+   * Retrieves a list of all extra data of a given key associated with a given method. Guarantees regarding the mapping
+   * state of the value Strings are governed by {@link ExtraDataKey#valueMapState}
    *
-   * @param className the binary name of the containing class
-   * @param methodName the method name
-   * @param methodDesc the methods descriptor
-   * @param parameterNames the list of parameter names to set
+   * @param className
+   *     the name of the class containing the method
+   * @param methodName
+   *     The methods name
+   * @param methodDescriptor
+   *     The methods descriptor
+   * @param key
+   *     The extra data key to query
+   *
+   * @return a set of all extra data of the given key for this method, never {@code null}
    */
-  public void setParameters(String className, String methodName, String methodDesc, List<String> parameterNames) {
-    List<String> params = mappings.extraData.computeIfAbsent(className, _k -> new HashMap<>())
-        .computeIfAbsent(new MemberData(methodName, methodDesc), _k -> new MdExtra())
-        .parameters;
-    params.clear();
-    params.addAll(parameterNames);
+  public LinkedHashSet<String> getExtraData(String className,
+                                            String methodName,
+                                            String methodDescriptor,
+                                            ExtraDataKey key) {
+    return mappings.getExtraData(className, methodName, methodDescriptor, key);
   }
 
   /**
-   * Checks if any exceptions are mapped for a given method.
+   * Checks if any extra data of a given type is available for a given method.
    *
-   * @param cName
+   * @param className
    *     the name of the class declaring the method
-   * @param mName
+   * @param methodName
    *     the name of the method
-   * @param mDesc
+   * @param methodDescriptor
    *     the descriptor of the method
-   * @return true if there are any exceptions for the method, false otherwise
+   * @param key
+   *     the type of the extra data
+   * @return true if there is any extra data of the given key available for the method, false otherwise
    */
-  public boolean hasExceptionsFor(String cName, String mName, String mDesc) {
-    return !mappings.extraData.getOrDefault(cName, Collections.emptyMap())
-        .getOrDefault(new MemberData(mName, mDesc), MdExtra.EMPTY).exceptions.isEmpty();
+  public boolean hasExtraData(String className, String methodName, String methodDescriptor, ExtraDataKey key) {
+    return mappings.hasExtraData(className, methodName, methodDescriptor, key);
   }
 
   /**
-   * Clears all data which is not naming information (exceptions and parameter names).
+   * Clears all extra data of a given type.
+   *
+   * @param key the extra data key of which the values should be cleared
    */
-  public void clearExceptionsAndParameters() {
-    mappings.extraData.clear();
+  public void clearExtraData(ExtraDataKey key) {
+    mappings.extraData.forEach((cName, memberDataMap) ->
+        memberDataMap.forEach((memberData, extraDataMap) ->
+            extraDataMap.remove(key)
+        )
+    );
   }
 }

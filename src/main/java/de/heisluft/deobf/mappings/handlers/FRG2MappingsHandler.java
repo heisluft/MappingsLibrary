@@ -1,5 +1,6 @@
 package de.heisluft.deobf.mappings.handlers;
 
+import de.heisluft.deobf.mappings.ExtraDataKey;
 import de.heisluft.deobf.mappings.Mappings;
 import de.heisluft.deobf.mappings.MappingsBuilder;
 import de.heisluft.deobf.mappings.MappingsHandler;
@@ -9,6 +10,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.EnumSet;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
@@ -94,10 +96,11 @@ public final class FRG2MappingsHandler implements MappingsHandler {
       } else {
         if (!";".equals(rName)) builder.addMethodMapping(clsName, obfName, obfDesc, rName);
         if (len > FRG2_METHOD_EXCEPTIONS_BEGIN_INDEX) {
-          builder.addExceptions(
+          builder.provideExtraData(
               clsName,
               obfName,
               obfDesc,
+              ExtraDataKey.EXCEPTIONS,
               line.subList(FRG2_METHOD_EXCEPTIONS_BEGIN_INDEX, len)
           );
         }
@@ -135,8 +138,8 @@ public final class FRG2MappingsHandler implements MappingsHandler {
   }
 
   @Override
-  public boolean supportsExceptionData() {
-    return true;
+  public EnumSet<ExtraDataKey> extraMethodDataSupported() {
+    return EnumSet.of(ExtraDataKey.EXCEPTIONS);
   }
 
   @Override
@@ -156,12 +159,13 @@ public final class FRG2MappingsHandler implements MappingsHandler {
       StringBuilder line = new StringBuilder(
           escape(clsName) + " " + escape(obfName) + " " + escape(obfDesc) + " " + escape(deobfName)
       );
-      if(mappings.hasExceptionsFor(clsName, obfName, obfDesc)) addedExceptions.add(clsName + obfName + obfDesc);
-      mappings.getExceptions(clsName, obfName, obfDesc).stream().sorted()
+      if(mappings.hasExtraData(clsName, obfName, obfDesc, ExtraDataKey.EXCEPTIONS))
+        addedExceptions.add(clsName + obfName + obfDesc);
+      mappings.getExtraData(clsName, obfName, obfDesc, ExtraDataKey.EXCEPTIONS).stream().sorted()
           .forEach(s -> line.append(" ").append(escape(s)));
       mLines.add(line.toString());
     });
-    mappings.forAllExceptions((clsName, obfName, obfDesc, data) -> {
+    mappings.forAllExtraData(ExtraDataKey.EXCEPTIONS, (clsName, obfName, obfDesc, data) -> {
       if(addedExceptions.contains(clsName + obfName + obfDesc)) return;
       StringBuilder line = new StringBuilder(escape(clsName) + " " + escape(obfName) + " " + escape(obfDesc) + " ;");
       data.stream().sorted().forEach(s -> line.append(" ").append(escape(s)));

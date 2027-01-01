@@ -1,5 +1,6 @@
 package de.heisluft.deobf.mappings.handlers;
 
+import de.heisluft.deobf.mappings.ExtraDataKey;
 import de.heisluft.deobf.mappings.Mappings;
 import de.heisluft.deobf.mappings.MappingsBuilder;
 import de.heisluft.deobf.mappings.MappingsHandler;
@@ -8,6 +9,7 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Arrays;
+import java.util.EnumSet;
 import java.util.List;
 
 /**
@@ -26,8 +28,12 @@ public final class EXCMappingsHandler implements MappingsHandler {
       String cName = line.substring(0, dot);
       String mName = line.substring(dot + 1, openBrace);
       String mDesc = line.substring(openBrace, eqSign);
-      b.addExceptions(cName, mName, mDesc, Arrays.asList(line.substring(eqSign + 1, vertBar).split(",")));
-      b.setParameters(cName, mName, mDesc, Arrays.asList(line.substring(vertBar + 1).split(",")));
+      b.provideExtraData(cName, mName, mDesc, ExtraDataKey.EXCEPTIONS,
+          Arrays.asList(line.substring(eqSign + 1, vertBar).split(","))
+      );
+      b.provideExtraData(cName, mName, mDesc, ExtraDataKey.PARAMETERS,
+          Arrays.asList(line.substring(vertBar + 1).split(","))
+      );
     }
     return b.build();
   }
@@ -38,13 +44,8 @@ public final class EXCMappingsHandler implements MappingsHandler {
   }
 
   @Override
-  public boolean supportsExceptionData() {
-    return true;
-  }
-
-  @Override
-  public boolean supportsParameterData() {
-    return true;
+  public EnumSet<ExtraDataKey> extraMethodDataSupported() {
+    return EnumSet.of(ExtraDataKey.EXCEPTIONS, ExtraDataKey.PARAMETERS);
   }
 
   @Override

@@ -2,11 +2,12 @@ package de.heisluft.deobf.mappings;
 
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.EnumMap;
 import java.util.HashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.PrimitiveIterator;
-import java.util.Set;
 import java.util.function.BiConsumer;
 
 /**
@@ -16,7 +17,7 @@ import java.util.function.BiConsumer;
  * Mappings are considered to be immutable, as there is no API exposing mutable data.
  * To create Mappings from outside the package, use {@link MappingsBuilder} instances.
  */
-//TODO: evaluate mapping conversions with package relocations
+//TODO: evaluate mapping conversions with package relocations, exceptions, parameters and anonymous classes
 public final class Mappings {
 
   /**
@@ -24,6 +25,16 @@ public final class Mappings {
    * Fields will never actually have this type as this is disallowed per spec.
    */
   static final String EMPTY_FIELD_DESCRIPTOR = "EF";
+
+  /**
+   * A singleton instance of an empty extra data map.
+   */
+  static final EnumMap<ExtraDataKey, LinkedHashSet<String>> EMPTY_EXTRA = new EnumMap<>(ExtraDataKey.class);
+
+  /**
+   * A singleton instance of an empty extra data set.
+   */
+  private static final LinkedHashSet<String> EMPTY_DATA = new LinkedHashSet<>();
 
   /** All primitive binary names. Includes the empty field descriptor. */
   private static final List<String> PRIMITIVES = Arrays.asList(
@@ -46,10 +57,10 @@ public final class Mappings {
   final Map<String, Map<MemberData, String>> methods = new HashMap<>();
 
   /**
-   * All exceptions and parameters added with the mappings, mapped by className + methodName + methodDesc
-   * set of exception class names, list of parameter names. exception class names may or may not be already remapped
+   * All extra method data added with the mappings, mapped as follows:
+   * className -&gt; (methodName + methodDesc) -&gt; extraDataKey -&gt; DataSet.
    */
-  final Map<String, Map<MemberData, MdExtra>> extraData = new HashMap<>();
+  final Map<String, Map<MemberData, EnumMap<ExtraDataKey, LinkedHashSet<String>>>> extraData = new HashMap<>();
 
   /** Mappings are not to be instantiated outside the Package, use {@link MappingsBuilder#build()}. */
   Mappings() {}
@@ -62,12 +73,29 @@ public final class Mappings {
   Mappings(Mappings toClone) {
     packages.putAll(toClone.packages);
     classes.putAll(toClone.classes);
-    toClone.fields.forEach((k, v) -> fields.computeIfAbsent(k, _k -> new HashMap<>()).putAll(v));
-    toClone.methods.forEach((k, v) -> methods.computeIfAbsent(k, _k -> new HashMap<>()).putAll(v));
-    toClone.extraData.forEach((k, v) ->
-        v.forEach((memberData, mdExtra) ->
-            extraData.computeIfAbsent(k, _k -> new HashMap<>())
-                .computeIfAbsent(memberData, _k -> new MdExtra(mdExtra))
+    toClone.fields.forEach((cName, dataMap) ->
+        fields.computeIfAbsent(cName, _k -> new HashMap<>()).putAll(dataMap)
+    );
+    toClone.methods.forEach((cName, dataMap) ->
+        methods.computeIfAbsent(cName, _k -> new HashMap<>()).putAll(dataMap)
+    );
+    toClone.extraData.forEach((cName, dataMap) ->
+        dataMap.forEach((memberData, extraData) ->
+              extraData.forEach((exDataKey, strings) -> {
+                    EnumMap<ExtraDataKey, LinkedHashSet<String>> extraMap = this.extraData
+                        .computeIfAbsent(cName, _k -> new HashMap<>())
+                        .computeIfAbsent(memberData, _k -> new EnumMap<>(ExtraDataKey.class));
+                    switch (exDataKey.addBehaviour) {
+                      case ADD:
+                        extraMap.computeIfAbsent(exDataKey, _k -> new LinkedHashSet<>()).addAll(strings);
+                        break;
+                      case OVERRIDE:
+                        extraMap.put(exDataKey, new LinkedHashSet<>(strings));
+                        break;
+                      default: //should never happen.
+                    }
+                  }
+              )
         )
     );
   }
@@ -117,14 +145,15 @@ public final class Mappings {
   }
 
   /**
-   * Applies a method to all exception data.
+   * Applies a method to all extra data of a given key.
    *
+   * @param key the extra data type to process
    * @param consumer the function to apply
    */
-  public void forAllExceptions(MemberMappingConsumer<Set<String>> consumer) {
+  public void forAllExtraData(ExtraDataKey key, MemberMappingConsumer<LinkedHashSet<String>> consumer) {
     extraData.forEach((s, members) ->
       members.forEach((member, extra) ->
-          consumer.accept(s, member.name, member.desc, extra.exceptions)
+          consumer.accept(s, member.name, member.desc, new LinkedHashSet<>(extra.get(key)))
       )
     );
   }
@@ -150,23 +179,6 @@ public final class Mappings {
   }
 
   /**
-   * Retrieves a mapped name for a given method.
-   *
-   * @param className
-   *     the name of the class containing the method
-   * @param methodName
-   *     The methods name
-   * @param methodDescriptor
-   *     The methods descriptor
-   *
-   * @return the mapped name or {@code null} if not found
-   */
-  public String getMethodName(String className, String methodName, String methodDescriptor) {
-    return methods.getOrDefault(className, Collections.emptyMap())
-        .get(new MemberData(methodName, methodDescriptor));
-  }
-
-  /**
    * Retrieves a mapped name for a given field.
    *
    * @param className
@@ -187,6 +199,48 @@ public final class Mappings {
   }
 
   /**
+   * Retrieves a mapped name for a given method.
+   *
+   * @param className
+   *     the name of the class containing the method
+   * @param methodName
+   *     The methods name
+   * @param methodDescriptor
+   *     The methods descriptor
+   *
+   * @return the mapped name or {@code null} if not found
+   */
+  public String getMethodName(String className, String methodName, String methodDescriptor) {
+    return methods.getOrDefault(className, Collections.emptyMap())
+        .get(new MemberData(methodName, methodDescriptor));
+  }
+
+  /**
+   * Retrieves a list of all extra data of a given key associated with a given method. Guarantees regarding the mapping
+   * state of the value Strings are governed by {@link ExtraDataKey#valueMapState}
+   *
+   * @param className
+   *     the name of the class containing the method
+   * @param methodName
+   *     The methods name
+   * @param methodDescriptor
+   *     The methods descriptor
+   * @param key
+   *     The extra data key to query
+   *
+   * @return a set of all extra data of the given key for this method, never {@code null}
+   */
+  public LinkedHashSet<String> getExtraData(
+      String className,
+      String methodName,
+      String methodDescriptor,
+      ExtraDataKey key) {
+    return new LinkedHashSet<>(extraData.getOrDefault(className, Collections.emptyMap()).getOrDefault(
+        new MemberData(methodName, methodDescriptor), EMPTY_EXTRA
+    ).getOrDefault(key, EMPTY_DATA));
+  }
+
+  /**
    * Checks if the mappings contain a mapping for a specific class name.
    *
    * @param className
@@ -196,39 +250,6 @@ public final class Mappings {
    */
   public boolean hasClassMapping(String className) {
     return classes.containsKey(className) || packages.keySet().stream().anyMatch(className::matches);
-  }
-
-  /**
-   * Checks if any exceptions are mapped for a given method.
-   *
-   * @param className
-   *     the name of the class declaring the method
-   * @param methodName
-   *     the name of the method
-   * @param methodDescriptor
-   *     the descriptor of the method
-   * @return true if there are any exceptions for the method, false otherwise
-   */
-  public boolean hasExceptionsFor(String className, String methodName, String methodDescriptor) {
-    return extraData.getOrDefault(className, new HashMap<>()).containsKey(new MemberData(methodName, methodDescriptor));
-  }
-
-  /**
-   * Checks if the mappings contain a mapping for a specific method.
-   *
-   * @param className
-   *     the name of the class declaring the method
-   * @param methodName
-   *     the name of the method
-   * @param methodDescriptor
-   *     the descriptor of the method
-   *
-   * @return true if there is a mapping for the method, false otherwise
-   */
-  public boolean hasMethodMapping(String className, String methodName, String methodDescriptor) {
-    return methods.getOrDefault(className, Collections.emptyMap()).containsKey(
-        new MemberData(methodName, methodDescriptor)
-    );
   }
 
   /**
@@ -250,22 +271,39 @@ public final class Mappings {
   }
 
   /**
-   * Retrieves a list of all exceptions associated with a given Method. No guarantee is made whether
-   * these names are obfuscated or not.
+   * Checks if the mappings contain a mapping for a specific method.
    *
    * @param className
-   *     the name of the class containing the method
+   *     the name of the class declaring the method
    * @param methodName
-   *     The methods name
+   *     the name of the method
    * @param methodDescriptor
-   *     The methods descriptor
+   *     the descriptor of the method
    *
-   * @return a set of all exceptions for this method, never {@code null}
+   * @return true if there is a mapping for the method, false otherwise
    */
-  public Set<String> getExceptions(String className, String methodName, String methodDescriptor) {
-    return extraData.getOrDefault(className, Collections.emptyMap()).getOrDefault(
-        new MemberData(methodName, methodDescriptor), MdExtra.EMPTY
-    ).exceptions;
+  public boolean hasMethodMapping(String className, String methodName, String methodDescriptor) {
+    return methods.getOrDefault(className, Collections.emptyMap()).containsKey(
+        new MemberData(methodName, methodDescriptor)
+    );
+  }
+
+  /**
+   * Checks if any extra data of a given type is available for a given method.
+   *
+   * @param className
+   *     the name of the class declaring the method
+   * @param methodName
+   *     the name of the method
+   * @param methodDescriptor
+   *     the descriptor of the method
+   * @param key
+   *     the type of the extra data
+   * @return true if there is any extra data of the given key available for the method, false otherwise
+   */
+  public boolean hasExtraData(String className, String methodName, String methodDescriptor, ExtraDataKey key) {
+    return extraData.getOrDefault(className, new HashMap<>())
+        .getOrDefault(new MemberData(methodName, methodDescriptor), EMPTY_EXTRA).containsKey(key);
   }
 
   /**
@@ -391,33 +429,6 @@ public final class Mappings {
       ));
       mappings.methods.put(className, resultingNames);
     });
-    return mappings;
-  }
-
-  /**
-   * Generates Mappings that join both the entries of this and other. Where entries clash, the entries of these mappings
-   * take precedence over the entries of {@code other}. Parameters are overriden, Exceptions are joined
-   *
-   * @param other the secondary "supplementary" mappings
-   * @return the composite mappings
-   */
-  public Mappings join(Mappings other) {
-    Mappings mappings = new Mappings(other);
-    mappings.classes.putAll(classes);
-    fields.forEach((k, v) ->
-        mappings.fields.computeIfAbsent(k, _k -> new HashMap<>()).putAll(v)
-    );
-    methods.forEach((k, v) ->
-        mappings.methods.computeIfAbsent(k, _k -> new HashMap<>()).putAll(v)
-    );
-    extraData.forEach((k, v) -> v.forEach((memberData, mdExtra) -> {
-      MdExtra extra = extraData.computeIfAbsent(k, _k -> new HashMap<>()).computeIfAbsent(
-          memberData, _k -> new MdExtra()
-      );
-      extra.exceptions.addAll(mdExtra.exceptions);
-      extra.parameters.clear();
-      extra.parameters.addAll(mdExtra.parameters);
-    }));
     return mappings;
   }
 
