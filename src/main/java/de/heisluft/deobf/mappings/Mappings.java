@@ -152,9 +152,9 @@ public final class Mappings {
    */
   public void forAllExtraData(ExtraDataKey key, MemberMappingConsumer<LinkedHashSet<String>> consumer) {
     extraData.forEach((s, members) ->
-      members.forEach((member, extra) ->
-          consumer.accept(s, member.name, member.desc, new LinkedHashSet<>(extra.get(key)))
-      )
+      members.forEach((member, extra) -> {
+        if(extra.containsKey(key)) consumer.accept(s, member.name, member.desc, new LinkedHashSet<>(extra.get(key)));
+      })
     );
   }
 
@@ -339,7 +339,7 @@ public final class Mappings {
    */
   public Mappings clean() {
     Mappings mappings = new Mappings();
-    classes.entrySet().stream().filter(e -> e.getKey().equals(e.getValue()))
+    classes.entrySet().stream().filter(e -> !e.getKey().equals(e.getValue()))
         .forEach(e -> mappings.classes.put(e.getKey(), e.getValue()));
     fields.forEach((className, map) -> {
       if(map.entrySet().stream().anyMatch(e -> e.getKey().name.equals(e.getValue()))) return;
@@ -354,8 +354,8 @@ public final class Mappings {
           && !extraData.containsKey(className + e.getKey()))) return;
       Map<MemberData, String> values = new HashMap<>();
       map.forEach((tuple, remappedMethodName) -> {
-        if(!tuple.name.equals(remappedMethodName) || extraData.containsKey(className + tuple.name + tuple.desc))
-          values.put(tuple, remappedMethodName);
+        if(!tuple.name.equals(remappedMethodName) || extraData.getOrDefault(className, Collections.emptyMap())
+            .containsKey(new MemberData(tuple.name, tuple.desc))) values.put(tuple, remappedMethodName);
       });
       mappings.methods.put(className, values);
     });
