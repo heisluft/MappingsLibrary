@@ -1,6 +1,6 @@
 package de.heisluft.deobf.mappings.handlers;
 
-import de.heisluft.deobf.mappings.ExtraDataKey;
+import de.heisluft.deobf.mappings.ExtraMethodDataKey;
 import de.heisluft.deobf.mappings.Mappings;
 import de.heisluft.deobf.mappings.MappingsBuilder;
 import de.heisluft.deobf.mappings.MappingsHandler;
@@ -9,12 +9,14 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
 import java.util.Comparator;
-import java.util.EnumSet;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
 /**
@@ -37,7 +39,8 @@ public final class FRG2MappingsHandler implements MappingsHandler {
   private static final int FRG2_MEMBER_NAME_INDEX = 1;
   private static final int FRG2_MEMBER_DESC_INDEX = 2;
   private static final int FRG2_MEMBER_MAPPED_NAME_INDEX = 3;
-  private static final int FRG2_METHOD_EXCEPTIONS_BEGIN_INDEX = 4;
+  private static final int FRG2_METHOD_EXCEPTIONS_INDEX = 4;
+  private static final int FRG2_ANONYMOUS_CLASS_INDEX = 5;
 
   @Override
   public Mappings parseMappings(Path input) throws IOException {
@@ -95,14 +98,27 @@ public final class FRG2MappingsHandler implements MappingsHandler {
         builder.addFieldMapping(clsName, obfName, obfDesc, rName);
       } else {
         if (!";".equals(rName)) builder.addMethodMapping(clsName, obfName, obfDesc, rName);
-        if (len > FRG2_METHOD_EXCEPTIONS_BEGIN_INDEX) {
-          builder.provideExtraData(
-              clsName,
-              obfName,
-              obfDesc,
-              ExtraDataKey.EXCEPTIONS,
-              line.subList(FRG2_METHOD_EXCEPTIONS_BEGIN_INDEX, len)
-          );
+        if (len > FRG2_METHOD_EXCEPTIONS_INDEX) {
+          List<String> exClasses = Arrays.asList(line.get(FRG2_METHOD_EXCEPTIONS_INDEX).split(";"));
+          if(exClasses.stream().anyMatch(s -> !s.isEmpty()))
+            builder.provideExtraData(
+                clsName,
+                obfName,
+                obfDesc,
+                ExtraMethodDataKey.EXCEPTIONS,
+                exClasses
+            );
+        }
+        if (len > FRG2_ANONYMOUS_CLASS_INDEX) {
+          List<String> anonClasses = Arrays.asList(line.get(FRG2_ANONYMOUS_CLASS_INDEX).split(";"));
+          if (anonClasses.stream().anyMatch(s -> !s.isEmpty()))
+            builder.provideExtraData(
+                clsName,
+                obfName,
+                obfDesc,
+                ExtraMethodDataKey.ANONYMOUS_CLASSES,
+                anonClasses
+            );
         }
       }
     } else {
@@ -138,8 +154,8 @@ public final class FRG2MappingsHandler implements MappingsHandler {
   }
 
   @Override
-  public EnumSet<ExtraDataKey> extraMethodDataSupported() {
-    return EnumSet.of(ExtraDataKey.EXCEPTIONS);
+  public Set<ExtraMethodDataKey<?>> extraMethodDataSupported() {
+    return Collections.singleton(ExtraMethodDataKey.EXCEPTIONS);
   }
 
   @Override
@@ -155,21 +171,42 @@ public final class FRG2MappingsHandler implements MappingsHandler {
     lines.addAll(fLines);
     List<String> mLines = new ArrayList<>();
     Set<String> addedExceptions = new HashSet<>();
+    Set<String> addedAnons = new HashSet<>();
     mappings.forAllMethods((clsName, obfName, obfDesc, deobfName) -> {
       StringBuilder line = new StringBuilder(
           escape(clsName) + " " + escape(obfName) + " " + escape(obfDesc) + " " + escape(deobfName)
       );
-      if(mappings.hasExtraData(clsName, obfName, obfDesc, ExtraDataKey.EXCEPTIONS))
+      boolean hasExceptions = mappings.hasExtraData(clsName, obfName, obfDesc, ExtraMethodDataKey.EXCEPTIONS);
+      if(hasExceptions) {
         addedExceptions.add(clsName + obfName + obfDesc);
-      mappings.getExtraData(clsName, obfName, obfDesc, ExtraDataKey.EXCEPTIONS).stream().sorted()
-          .forEach(s -> line.append(" ").append(escape(s)));
+        line.append(mappings.getExtraData(clsName, obfName, obfDesc, ExtraMethodDataKey.EXCEPTIONS).stream()
+            .sorted().map(FRG2MappingsHandler::escape)
+            .collect(Collectors.joining(";", " ", "")));
+      }
+      if(mappings.hasExtraData(clsName, obfName, obfDesc, ExtraMethodDataKey.ANONYMOUS_CLASSES)) {
+        addedAnons.add(clsName + obfName + obfDesc);
+        line.append(mappings.getExtraData(clsName, obfName, obfDesc, ExtraMethodDataKey.ANONYMOUS_CLASSES).stream()
+            .map(FRG2MappingsHandler::escape)
+            .collect(Collectors.joining(";", hasExceptions ? " " : " ; ", "")));
+      }
       mLines.add(line.toString());
     });
-    mappings.forAllExtraData(ExtraDataKey.EXCEPTIONS, (clsName, obfName, obfDesc, data) -> {
+    mappings.forAllExtraData(ExtraMethodDataKey.EXCEPTIONS, (clsName, obfName, obfDesc, data) -> {
       if(addedExceptions.contains(clsName + obfName + obfDesc)) return;
-      StringBuilder line = new StringBuilder(escape(clsName) + " " + escape(obfName) + " " + escape(obfDesc) + " ;");
-      data.stream().sorted().forEach(s -> line.append(" ").append(escape(s)));
-      mLines.add(line.toString());
+      String line = escape(clsName) + " " + escape(obfName) + " " + escape(obfDesc) + " ; " + data.stream()
+          .sorted().map(FRG2MappingsHandler::escape)
+          .collect(Collectors.joining(";", "", ""));
+      if(mappings.hasExtraData(clsName, obfName, obfDesc, ExtraMethodDataKey.ANONYMOUS_CLASSES)) {
+        addedAnons.add(clsName + obfName + obfDesc);
+        line += mappings.getExtraData(clsName, obfName, obfDesc, ExtraMethodDataKey.ANONYMOUS_CLASSES).stream()
+            .map(FRG2MappingsHandler::escape).collect(Collectors.joining(";"));
+      }
+      mLines.add(line);
+    });
+    mappings.forAllExtraData(ExtraMethodDataKey.ANONYMOUS_CLASSES, (clsName, obfName, obfDesc, data) -> {
+      if(addedAnons.contains(clsName + obfName + obfDesc)) return;
+      mLines.add(escape(clsName) + " " + escape(obfName) + " " + escape(obfDesc) + " ; ; " + data.stream()
+          .map(FRG2MappingsHandler::escape).collect(Collectors.joining(";", "", "")));
     });
     mLines.sort(Comparator.naturalOrder());
     lines.addAll(mLines);

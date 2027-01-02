@@ -1,7 +1,6 @@
 package de.heisluft.deobf.mappings;
 
 import java.util.Collection;
-import java.util.EnumMap;
 import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.Map;
@@ -222,26 +221,31 @@ public final class MappingsBuilder {
 
   /**
    * Provides Extra Data for the given method to the mappings. Whether data will be added or overridden is specified by
-   * {@link ExtraDataKey#addBehaviour}.
+   * {@link ExtraMethodDataKey#addBehaviour}.
    *
    * @param className the binary name of the containing class
    * @param methodName the method name
    * @param methodDescriptor the methods descriptor
    * @param key the data key
    * @param data the provided data
+   *
+   * @param <T>
+   *     The type of data, determined by the key
    */
-  public void provideExtraData(
+  @SuppressWarnings({"unchecked", "rawtypes"})
+  public <T> void provideExtraData(
       String className,
       String methodName,
       String methodDescriptor,
-      ExtraDataKey key,
-      Collection<String> data) {
-    EnumMap<ExtraDataKey, LinkedHashSet<String>> extraMap = mappings.extraData
+      ExtraMethodDataKey<T> key,
+      Collection<T> data) {
+    Map<ExtraMethodDataKey<?>, LinkedHashSet<?>> extraMap = mappings.extraData
         .computeIfAbsent(className, _k -> new HashMap<>())
-        .computeIfAbsent(new MemberData(methodName, methodDescriptor), _k -> new EnumMap<>(ExtraDataKey.class));
+        .computeIfAbsent(new MemberData(methodName, methodDescriptor), _k -> new HashMap<>());
     switch (key.addBehaviour) {
-      case ADD:
-        extraMap.computeIfAbsent(key, _k -> new LinkedHashSet<>()).addAll(data);
+      case ADD_NEW:
+        LinkedHashSet raw = extraMap.computeIfAbsent(key, _k -> new LinkedHashSet<>());
+        raw.addAll(data);
         break;
       case OVERRIDE:
         extraMap.put(key, new LinkedHashSet<>(data));
@@ -252,7 +256,7 @@ public final class MappingsBuilder {
 
   /**
    * Retrieves a list of all extra data of a given key associated with a given method. Guarantees regarding the mapping
-   * state of the value Strings are governed by {@link ExtraDataKey#valueMapState}
+   * state of the value Strings are governed by {@link ExtraMethodDataKey#valueMapState}
    *
    * @param className
    *     the name of the class containing the method
@@ -262,13 +266,15 @@ public final class MappingsBuilder {
    *     The methods descriptor
    * @param key
    *     The extra data key to query
+   * @param <T>
+   *     The type of data, determined by the key
    *
    * @return a set of all extra data of the given key for this method, never {@code null}
    */
-  public LinkedHashSet<String> getExtraData(String className,
+  public <T> LinkedHashSet<T> getExtraData(String className,
                                             String methodName,
                                             String methodDescriptor,
-                                            ExtraDataKey key) {
+                                            ExtraMethodDataKey<T> key) {
     return mappings.getExtraData(className, methodName, methodDescriptor, key);
   }
 
@@ -285,7 +291,7 @@ public final class MappingsBuilder {
    *     the type of the extra data
    * @return true if there is any extra data of the given key available for the method, false otherwise
    */
-  public boolean hasExtraData(String className, String methodName, String methodDescriptor, ExtraDataKey key) {
+  public boolean hasExtraData(String className, String methodName, String methodDescriptor, ExtraMethodDataKey<?> key) {
     return mappings.hasExtraData(className, methodName, methodDescriptor, key);
   }
 
@@ -294,7 +300,7 @@ public final class MappingsBuilder {
    *
    * @param key the extra data key of which the values should be cleared
    */
-  public void clearExtraData(ExtraDataKey key) {
+  public void clearExtraData(ExtraMethodDataKey<?> key) {
     mappings.extraData.forEach((cName, memberDataMap) ->
         memberDataMap.forEach((memberData, extraDataMap) ->
             extraDataMap.remove(key)

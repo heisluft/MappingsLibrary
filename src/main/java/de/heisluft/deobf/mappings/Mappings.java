@@ -2,7 +2,6 @@ package de.heisluft.deobf.mappings;
 
 import java.util.Arrays;
 import java.util.Collections;
-import java.util.EnumMap;
 import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -25,11 +24,6 @@ public final class Mappings {
    * Fields will never actually have this type as this is disallowed per spec.
    */
   static final String EMPTY_FIELD_DESCRIPTOR = "EF";
-
-  /**
-   * A singleton instance of an empty extra data map.
-   */
-  static final EnumMap<ExtraDataKey, LinkedHashSet<String>> EMPTY_EXTRA = new EnumMap<>(ExtraDataKey.class);
 
   /**
    * A singleton instance of an empty extra data set.
@@ -60,7 +54,7 @@ public final class Mappings {
    * All extra method data added with the mappings, mapped as follows:
    * className -&gt; (methodName + methodDesc) -&gt; extraDataKey -&gt; DataSet.
    */
-  final Map<String, Map<MemberData, EnumMap<ExtraDataKey, LinkedHashSet<String>>>> extraData = new HashMap<>();
+  final Map<String, Map<MemberData, Map<ExtraMethodDataKey<?>, LinkedHashSet<?>>>> extraData = new HashMap<>();
 
   /** Mappings are not to be instantiated outside the Package, use {@link MappingsBuilder#build()}. */
   Mappings() {}
@@ -70,6 +64,7 @@ public final class Mappings {
    *
    * @param toClone the mappings to clone
    */
+  @SuppressWarnings({"unchecked", "rawtypes"})
   Mappings(Mappings toClone) {
     packages.putAll(toClone.packages);
     classes.putAll(toClone.classes);
@@ -82,12 +77,13 @@ public final class Mappings {
     toClone.extraData.forEach((cName, dataMap) ->
         dataMap.forEach((memberData, extraData) ->
               extraData.forEach((exDataKey, strings) -> {
-                    EnumMap<ExtraDataKey, LinkedHashSet<String>> extraMap = this.extraData
+                    Map<ExtraMethodDataKey<?>, LinkedHashSet<?>> extraMap = this.extraData
                         .computeIfAbsent(cName, _k -> new HashMap<>())
-                        .computeIfAbsent(memberData, _k -> new EnumMap<>(ExtraDataKey.class));
+                        .computeIfAbsent(memberData, _k -> new HashMap<>());
                     switch (exDataKey.addBehaviour) {
-                      case ADD:
-                        extraMap.computeIfAbsent(exDataKey, _k -> new LinkedHashSet<>()).addAll(strings);
+                      case ADD_NEW:
+                        LinkedHashSet raw = extraMap.computeIfAbsent(exDataKey, _k -> new LinkedHashSet<>());
+                        raw.addAll(strings);
                         break;
                       case OVERRIDE:
                         extraMap.put(exDataKey, new LinkedHashSet<>(strings));
@@ -149,11 +145,14 @@ public final class Mappings {
    *
    * @param key the extra data type to process
    * @param consumer the function to apply
+   * @param <T> The type of data, determined by the key
    */
-  public void forAllExtraData(ExtraDataKey key, MemberMappingConsumer<LinkedHashSet<String>> consumer) {
+  @SuppressWarnings({"unchecked", "rawtypes"})
+  public <T> void forAllExtraData(ExtraMethodDataKey<T> key, MemberMappingConsumer<LinkedHashSet<T>> consumer) {
     extraData.forEach((s, members) ->
       members.forEach((member, extra) -> {
-        if(extra.containsKey(key)) consumer.accept(s, member.name, member.desc, new LinkedHashSet<>(extra.get(key)));
+        if(extra.containsKey(key))
+          consumer.accept(s, member.name, member.desc, new LinkedHashSet<T>((LinkedHashSet) extra.get(key)));
       })
     );
   }
@@ -217,7 +216,7 @@ public final class Mappings {
 
   /**
    * Retrieves a list of all extra data of a given key associated with a given method. Guarantees regarding the mapping
-   * state of the value Strings are governed by {@link ExtraDataKey#valueMapState}
+   * state of the value Strings are governed by {@link ExtraMethodDataKey#valueMapState}
    *
    * @param className
    *     the name of the class containing the method
@@ -227,16 +226,19 @@ public final class Mappings {
    *     The methods descriptor
    * @param key
    *     The extra data key to query
+   * @param <T>
+   *     The type of data, determined by the key
    *
    * @return a set of all extra data of the given key for this method, never {@code null}
    */
-  public LinkedHashSet<String> getExtraData(
+  @SuppressWarnings({"unchecked", "rawtypes"})
+  public <T> LinkedHashSet<T> getExtraData(
       String className,
       String methodName,
       String methodDescriptor,
-      ExtraDataKey key) {
-    return new LinkedHashSet<>(extraData.getOrDefault(className, Collections.emptyMap()).getOrDefault(
-        new MemberData(methodName, methodDescriptor), EMPTY_EXTRA
+      ExtraMethodDataKey<T> key) {
+    return new LinkedHashSet<T>((LinkedHashSet) extraData.getOrDefault(className, Collections.emptyMap()).getOrDefault(
+        new MemberData(methodName, methodDescriptor), Collections.emptyMap()
     ).getOrDefault(key, EMPTY_DATA));
   }
 
@@ -301,9 +303,9 @@ public final class Mappings {
    *     the type of the extra data
    * @return true if there is any extra data of the given key available for the method, false otherwise
    */
-  public boolean hasExtraData(String className, String methodName, String methodDescriptor, ExtraDataKey key) {
+  public boolean hasExtraData(String className, String methodName, String methodDescriptor, ExtraMethodDataKey<?> key) {
     return extraData.getOrDefault(className, new HashMap<>())
-        .getOrDefault(new MemberData(methodName, methodDescriptor), EMPTY_EXTRA).containsKey(key);
+        .getOrDefault(new MemberData(methodName, methodDescriptor), Collections.emptyMap()).containsKey(key);
   }
 
   /**

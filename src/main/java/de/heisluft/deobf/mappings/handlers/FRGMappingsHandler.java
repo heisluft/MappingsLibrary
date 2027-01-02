@@ -1,6 +1,6 @@
 package de.heisluft.deobf.mappings.handlers;
 
-import de.heisluft.deobf.mappings.ExtraDataKey;
+import de.heisluft.deobf.mappings.ExtraMethodDataKey;
 import de.heisluft.deobf.mappings.Mappings;
 import de.heisluft.deobf.mappings.MappingsBuilder;
 import de.heisluft.deobf.mappings.MappingsHandler;
@@ -10,9 +10,10 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.Comparator;
-import java.util.EnumSet;
 import java.util.List;
+import java.util.Set;
 
 /**
  * A mappings handler that is able to read and write FRG(2) mappings.
@@ -55,7 +56,7 @@ public final class FRGMappingsHandler implements MappingsHandler {
           String rName = split[FRG_DESC_MAPPED_NAME_INDEX];
           builder.addMethodMapping(clsName, obfName, obfDesc, rName);
           if(split.length > FRG_MIN_DESC_MAPPING_LEN) builder.provideExtraData(clsName, obfName, obfDesc,
-              ExtraDataKey.EXCEPTIONS, Arrays.asList(split).subList(FRG_MIN_DESC_MAPPING_LEN, split.length)
+              ExtraMethodDataKey.EXCEPTIONS, Arrays.asList(split).subList(FRG_MIN_DESC_MAPPING_LEN, split.length)
           );
           break;
         case "FD:":
@@ -86,8 +87,8 @@ public final class FRGMappingsHandler implements MappingsHandler {
   }
 
   @Override
-  public EnumSet<ExtraDataKey> extraMethodDataSupported() {
-    return EnumSet.of(ExtraDataKey.EXCEPTIONS);
+  public Set<ExtraMethodDataKey<?>> extraMethodDataSupported() {
+    return Collections.singleton(ExtraMethodDataKey.EXCEPTIONS);
   }
 
   @Override
@@ -99,7 +100,7 @@ public final class FRGMappingsHandler implements MappingsHandler {
     );
     mappings.forAllMethods((clsName, obfName, obfDesc, deobfName) -> {
       StringBuilder line = new StringBuilder("MD: " + clsName + " " + obfName + " " + obfDesc + " " + deobfName);
-      mappings.getExtraData(clsName, obfName, obfDesc, ExtraDataKey.EXCEPTIONS).stream()
+      mappings.getExtraData(clsName, obfName, obfDesc, ExtraMethodDataKey.EXCEPTIONS).stream()
           .sorted()
           .forEach(s -> line.append(" ").append(s));
       lines.add(line.toString());

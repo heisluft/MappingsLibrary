@@ -8,28 +8,33 @@ package de.heisluft.deobf.mappings;
  * ({@link #addBehaviour}) and what can be assumed about the mapping state of its values
  * ({@link #valueMapState}).
  *
+ * @param <T> the type of data stored
+ *
  * @see MappingsBuilder#provideExtraData
- * @see Mappings#getExtraData(String, String, String, ExtraDataKey)
+ * @see Mappings#getExtraData(String, String, String, ExtraMethodDataKey)
  */
-public enum ExtraDataKey {
+public final class ExtraMethodDataKey<T> {
 
   /**
    * The exceptions associated with a method. Newly provided exceptions are added to the existing
    * ones. No guarantee is made whether the exception class names are mapped or unmapped.
    */
-  EXCEPTIONS(AddBehaviour.ADD, ValueMapState.UNSPECIFIED),
+  public static final ExtraMethodDataKey<String> EXCEPTIONS =
+      new ExtraMethodDataKey<>(AddBehaviour.ADD_NEW, ValueMapState.UNSPECIFIED, String.class);
 
   /**
    * The parameter names of a method, in the iteration order of the set. Newly provided names
    * replace the existing ones as a whole. The values are mapped names.
    */
-  PARAMETERS(AddBehaviour.OVERRIDE, ValueMapState.MAPPED),
+  public static final ExtraMethodDataKey<String> PARAMETERS =
+      new ExtraMethodDataKey<>(AddBehaviour.OVERRIDE, ValueMapState.MAPPED, String.class);
 
   /**
    * The anonymous classes associated with a method. Newly provided classes are added to the
    * existing ones. The values are unmapped class names.
    */
-  ANONYMOUS_CLASSES(AddBehaviour.ADD, ValueMapState.UNMAPPED);
+  public static final ExtraMethodDataKey<String> ANONYMOUS_CLASSES =
+      new ExtraMethodDataKey<>(AddBehaviour.ADD_NEW, ValueMapState.UNMAPPED, String.class);
 
   /** How newly provided data is merged with data already present for the same method. */
   public final AddBehaviour addBehaviour;
@@ -37,15 +42,20 @@ public enum ExtraDataKey {
   /** The mapping state of the value Strings stored under this key. */
   public final ValueMapState valueMapState;
 
+  /** The type of Data stored, for instanceof and cast operations. */
+  final Class<T> type;
+
   /**
    * Constructs a new extra data key.
    *
    * @param addBehaviour how newly provided data is merged with existing data
    * @param valueMapState the mapping state of the values
+   * @param type The type of Data stored, for instanceof and cast operations.
    */
-  ExtraDataKey(AddBehaviour addBehaviour, ValueMapState valueMapState) {
+  private ExtraMethodDataKey(AddBehaviour addBehaviour, ValueMapState valueMapState, Class<T> type) {
     this.addBehaviour = addBehaviour;
     this.valueMapState = valueMapState;
+    this.type = type;
   }
 
   /** Describes how newly provided data is merged with existing data. */
@@ -54,7 +64,7 @@ public enum ExtraDataKey {
      * New values are appended to the existing set. Values already present are not duplicated and
      * keep their original position.
      */
-    ADD,
+    ADD_NEW,
     /** The existing set is discarded and replaced by the new values. */
     OVERRIDE
   }
